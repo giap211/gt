@@ -185,7 +185,7 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
             if (ep) {
               if (slug.startsWith("hg-")) {
                 const sourceId = slug.slice(3);
-                const episodeNumber = Number(ep.slug.match(/\\d+/)?.[0] || 1);
+                const episodeNumber = Number(ep.slug.match(/\d+/)?.[0] || 1);
                 const playbackResponse = await fetch(
                   "/api/experimental/huangguo/play?id=" +
                     encodeURIComponent(sourceId) + "&episode=" + episodeNumber,
