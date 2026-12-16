@@ -3,9 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const WORKER_MEDIA_ENDPOINT =
+  "https://huangguo-parser.13681235735.workers.dev/media";
+
 const allowedHost = (hostname: string) =>
   hostname === "huangguoai.com" ||
   hostname.endsWith(".huangguoai.com") ||
+  hostname === "huangguoai.io" ||
+  hostname.endsWith(".huangguoai.io") ||
   hostname === "hfdqcn.cn" ||
   hostname.endsWith(".hfdqcn.cn") ||
   hostname === "mydramawave.com" ||
@@ -13,7 +18,9 @@ const allowedHost = (hostname: string) =>
 
 export async function GET(request: NextRequest) {
   const rawUrl = request.nextUrl.searchParams.get("url");
-  if (!rawUrl) return new NextResponse("Missing image URL", { status: 400 });
+  if (!rawUrl) {
+    return new NextResponse("Missing image URL", { status: 400 });
+  }
 
   let imageUrl: URL;
   try {
@@ -22,27 +29,36 @@ export async function GET(request: NextRequest) {
     return new NextResponse("Invalid image URL", { status: 400 });
   }
 
-  if (imageUrl.protocol !== "https:" || !allowedHost(imageUrl.hostname)) {
+  if (
+    imageUrl.protocol !== "https:" ||
+    imageUrl.username ||
+    imageUrl.password ||
+    !allowedHost(imageUrl.hostname)
+  ) {
     return new NextResponse("Image host is not allowed", { status: 403 });
   }
 
   try {
-    const upstream = await fetch(imageUrl, {
+    // Use the same media proxy as webxemphim. Huangguo's image hosts can
+    // reject direct server-side hotlink requests even when the URL is valid.
+    const workerUrl = new URL(WORKER_MEDIA_ENDPOINT);
+    workerUrl.searchParams.set("url", imageUrl.toString());
+
+    const upstream = await fetch(workerUrl, {
       cache: "no-store",
       headers: {
-        Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-        Referer: "https://huangguoai.com/",
-        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1",
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
       },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!upstream.ok || !upstream.body) {
+      console.error("[HuangguoImage] media worker failed", upstream.status);
       return new NextResponse("Image source unavailable", { status: 502 });
     }
 
-    const contentType = upstream.headers.get("content-type") || "application/octet-stream";
-    if (!contentType.startsWith("image/")) {
+    const contentType = upstream.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().startsWith("image/")) {
       return new NextResponse("Invalid image response", { status: 502 });
     }
 
@@ -53,7 +69,8 @@ export async function GET(request: NextRequest) {
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("[HuangguoImage] proxy request failed", error);
     return new NextResponse("Unable to load image", { status: 502 });
   }
 }
