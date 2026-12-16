@@ -7,7 +7,9 @@ const allowedHost = (hostname: string) =>
   hostname === "huangguoai.com" ||
   hostname.endsWith(".huangguoai.com") ||
   hostname === "hfdqcn.cn" ||
-  hostname.endsWith(".hfdqcn.cn");
+  hostname.endsWith(".hfdqcn.cn") ||
+  hostname === "mydramawave.com" ||
+  hostname.endsWith(".mydramawave.com");
 
 export async function GET(request: NextRequest) {
   const rawUrl = request.nextUrl.searchParams.get("url");
