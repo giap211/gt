@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MEDIA_WORKER = "https://huangguo-parser.13681235735.workers.dev/media";
+const MEDIA_WORKER_HOST = "huangguo-parser.13681235735.workers.dev";
+const MEDIA_WORKER_PATH = "/media";
+const MEDIA_WORKER = "https://" + MEDIA_WORKER_HOST + MEDIA_WORKER_PATH;
 const ALLOWED_HOSTS = [
   "huangguoai.com",
   "huangguoai.io",
@@ -14,8 +16,11 @@ const ALLOWED_HOSTS = [
 ];
 
 function isAllowedHost(hostname: string) {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
-  return ALLOWED_HOSTS.some((domain) => host === domain || host.endsWith("." + domain));
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return (
+    host === MEDIA_WORKER_HOST ||
+    ALLOWED_HOSTS.some((domain) => host === domain || host.endsWith("." + domain))
+  );
 }
 
 function imageType(bytes: Uint8Array, header: string) {
@@ -37,7 +42,8 @@ async function fetchImage(url: URL, useWorker: boolean) {
     headers: {
       Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
       Referer: "https://huangguoai.com/",
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
     },
     signal: AbortSignal.timeout(18000),
   });
@@ -64,10 +70,27 @@ export async function GET(request: NextRequest) {
   }
   imageUrl.protocol = "https:";
 
+  // The listing API now returns the same shared-worker URL used by
+  // webxemphim. Redirect existing local-proxy consumers straight to it,
+  // rather than proxying the worker through itself.
+  if (
+    imageUrl.hostname === MEDIA_WORKER_HOST &&
+    imageUrl.pathname === MEDIA_WORKER_PATH
+  ) {
+    return NextResponse.redirect(imageUrl, {
+      status: 307,
+      headers: {
+        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      },
+    });
+  }
+
+  if (imageUrl.hostname === MEDIA_WORKER_HOST) {
+    return new NextResponse("Invalid media worker URL", { status: 400 });
+  }
+
   try {
-    // Try the shared Huangguo media worker first, then the source CDN itself.
-    // Some Huangguo CDN nodes return a valid image with a generic MIME header,
-    // so validate the actual image signature as a fallback.
+    // Keep compatibility for old links that still contain the original CDN URL.
     for (const useWorker of [true, false]) {
       try {
         const upstream = await fetchImage(imageUrl, useWorker);
@@ -85,7 +108,10 @@ export async function GET(request: NextRequest) {
           },
         });
       } catch (error) {
-        console.warn("[HuangguoImage] image source attempt failed", { useWorker, error });
+        console.warn("[HuangguoImage] image source attempt failed", {
+          useWorker,
+          error,
+        });
       }
     }
     return new NextResponse("Image source unavailable", { status: 502 });
