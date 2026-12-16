@@ -30,7 +30,7 @@ export default function HuangguoDetailPage({params}:{params:Promise<{id:string}>
   </section>
   <section id="episodes" className="mx-auto max-w-6xl scroll-mt-6 px-4 py-8 sm:px-7">
    <div className="mb-4 flex items-center justify-between"><div><h2 className="text-xl font-bold">Danh sách tập</h2><p className="mt-1 text-xs text-white/45">Chọn tập để mở trình phát toàn màn hình</p></div><span className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/65">{count} tập</span></div>
-   <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10">{eps.map(n=><Link key={n} href={`/thu-nghiem/huangguo/${encodeURIComponent(id)}/xem?episode=${n}`} className="rounded-xl border border-white/10 bg-white/[0.045] px-2 py-3 text-center text-sm font-semibold text-white/80 transition hover:border-violet-400/60 hover:bg-violet-500/15">Tập {n}</Link>)}</div>
+   <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10">{eps.map(n=><Link key={n} href={`/thu-nghiem/huangguo/${encodeURIComponent(id)}/xem/${n}`} className="rounded-xl border border-white/10 bg-white/[0.045] px-2 py-3 text-center text-sm font-semibold text-white/80 transition hover:border-violet-400/60 hover:bg-violet-500/15">Tập {n}</Link>)}</div>
   </section>
  </main>;
 }
