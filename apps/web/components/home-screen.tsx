@@ -8,6 +8,7 @@ import { TopicGrid } from "@/components/topic-grid";
 import { AdsBanner } from "@/components/ads-banner";
 import { GhibliSection } from "@/components/ghibli-section";
 import { ContinueWatchingSection } from "@/components/continue-watching-section";
+import { HuangguoExperimentalSection } from "@/components/huangguo-experimental-section";
 import {
   getLatestMovies,
   getMoviesByLanguage,
@@ -348,6 +349,7 @@ html[data-mobile-theme=light] .apple-tv-home .movie-carousel-view-more,html[data
         <ContinueWatchingSection />
         <>
             <TopicGrid />
+            <HuangguoExperimentalSection />
 
             {coreLoaded ? (
               <MovieCarousel

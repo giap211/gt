@@ -422,6 +422,9 @@ export const Navbar = () => {
                     >
                       <Clock3 size={14} /> Đang xem
                     </button>
+                    <Link href="/tai-khoan" onClick={() => setIsUserMenuOpen(false)} className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-white/80 hover:bg-white/10">
+                      <Sparkles size={14} /> Chức năng thử nghiệm
+                    </Link>
                     <button
                       onClick={async () => { await logout(); setIsUserMenuOpen(false); }}
                       className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-red-300 hover:bg-white/10"

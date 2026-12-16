@@ -30,6 +30,8 @@ model User {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
   legacyHistoryMigratedAt DateTime?
+  experimentalHuangguoEnabled Boolean @default(false)
+  experimentalHuangguoAdultConfirmed Boolean @default(false)
   sessions     Session[]
   favorites    Favorite[]
   comments     Comment[]

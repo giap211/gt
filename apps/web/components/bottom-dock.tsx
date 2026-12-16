@@ -16,6 +16,7 @@ import {
   Sun,
   Moon,
   History,
+  Sparkles,
 } from "lucide-react";
 import { useMember } from "./member-provider";
 import { searchMovies, type ListMovie } from "@/lib/ophim-client";
@@ -313,6 +314,9 @@ export function BottomDock() {
                 <button type="button" onClick={() => { setAccountOpen(false); openLibrary("favorites"); }} className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left text-sm text-white/85">
                   <Bookmark size={18} className="text-white/70" /> Đã lưu
                 </button>
+                <Link href="/tai-khoan" onClick={() => setAccountOpen(false)} className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left text-sm text-white/85">
+                  <Sparkles size={18} className="text-white/70" /> Chức năng thử nghiệm
+                </Link>
                 <button type="button" onClick={toggleMobileTheme} className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left text-sm text-white/85">
                   {mobileTheme === "dark" ? <Sun size={18} className="text-white/70" /> : <Moon size={18} className="text-white/70" />}
                   {mobileTheme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
