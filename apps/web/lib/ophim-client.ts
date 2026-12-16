@@ -877,6 +877,74 @@ export const getMovieDetail = async (
   try {
     if (!slug) return null;
 
+    // Huangguo được chuẩn hóa thành DetailMovie/Episode để tái sử dụng
+    // nguyên trang chi tiết và trình phát chung của GT.
+    if (slug.startsWith("hg-")) {
+      const sourceId = slug.slice(3);
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(sourceId)) return null;
+      const response = await fetch("/api/experimental/huangguo", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) return null;
+      const payload = await response.json() as {
+        items?: Array<{
+          id?: string; title?: string; cover?: string;
+          description?: string; episodeCount?: number; score?: number;
+        }>;
+      };
+      const item = (payload.items || []).find((entry) => entry.id === sourceId);
+      if (!item?.title || !item.cover) return null;
+      const count = Math.max(1, Math.min(1000, Number(item.episodeCount) || 1));
+      const cover = "/api/experimental/huangguo/image?url=" + encodeURIComponent(item.cover);
+      const movie: DetailMovie = {
+        _id: "hg-" + sourceId,
+        name: item.title,
+        slug,
+        origin_name: item.title,
+        poster_url: cover,
+        thumb_url: cover,
+        year: new Date().getFullYear(),
+        view: 0,
+        content: item.description || "Phim ngắn HuangguoAI.",
+        type: "series",
+        status: "ongoing",
+        is_copyright: false,
+        sub_docquyen: false,
+        chieurap: false,
+        trailer_url: "",
+        time: "",
+        episode_current: String(count) + " tập",
+        episode_total: String(count),
+        quality: "HD",
+        lang: "Nguồn HuangguoAI",
+        notify: "",
+        showtimes: "",
+        actor: [],
+        director: [],
+        category: [{ id: "phim-ngan", name: "Phim ngắn", slug: "phim-ngan" }],
+        country: [{ id: "trung-quoc", name: "Trung Quốc", slug: "trung-quoc" }],
+      };
+      const serverData: ServerData[] = Array.from({ length: count }, (_, index) => {
+        const episode = index + 1;
+        return {
+          name: String(episode),
+          slug: "ep-" + episode,
+          filename: item.title + " - Tập " + episode,
+          link_embed: "",
+          // Đây là mã định tuyến nội bộ; watch page đổi sang URL thật
+          // bằng API đã xác thực trước khi đưa vào VideoPlayer.
+          link_m3u8: "huangguo://" + sourceId + "/" + episode,
+        };
+      });
+      return {
+        status: true,
+        msg: "HuangguoAI",
+        movie,
+        episodes: [{ server_name: "HuangguoAI", server_data: serverData }],
+      };
+    }
+
     const data = await fetchWithFallback<{
       status: boolean | string;
       msg?: string;

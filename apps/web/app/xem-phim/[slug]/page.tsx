@@ -183,11 +183,30 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
               : undefined) || serverEpisodes[0];
 
             if (ep) {
-              setCurrentEpisode({
-                name: ep.name,
-                slug: ep.slug,
-                url: ep.link_m3u8 || "",
-              });
+              if (slug.startsWith("hg-")) {
+                const sourceId = slug.slice(3);
+                const episodeNumber = Number(ep.slug.match(/\\d+/)?.[0] || 1);
+                const playbackResponse = await fetch(
+                  "/api/experimental/huangguo/play?id=" +
+                    encodeURIComponent(sourceId) + "&episode=" + episodeNumber,
+                  { cache: "no-store", headers: { Accept: "application/json" } },
+                );
+                const playback = await playbackResponse.json().catch(() => null);
+                if (!playbackResponse.ok || typeof playback?.videoUrl !== "string") {
+                  throw new Error(playback?.error || "Nguồn Huangguo chưa trả link phát.");
+                }
+                setCurrentEpisode({
+                  name: ep.name,
+                  slug: ep.slug,
+                  url: playback.videoUrl,
+                });
+              } else {
+                setCurrentEpisode({
+                  name: ep.name,
+                  slug: ep.slug,
+                  url: ep.link_m3u8 || "",
+                });
+              }
             }
           }
         }
@@ -601,7 +620,7 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
         {currentEpisode?.url && (
           <VideoPlayer
             url={currentEpisode.url}
-            poster={movie.thumb_url ? `/api/refraction-image?url=${encodeURIComponent(movie.thumb_url)}` : undefined}
+            poster={movie.thumb_url ? (slug.startsWith("hg-") ? movie.thumb_url : `/api/refraction-image?url=${encodeURIComponent(movie.thumb_url)}`) : undefined}
             title={`${movie.name} - ${formatEpisodeName(currentEpisode.name)}`}
             startAtSeconds={resumeAt}
             introStartSeconds={introSegment?.startSeconds}
