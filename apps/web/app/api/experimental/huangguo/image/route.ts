@@ -24,7 +24,7 @@ function isAllowedHost(hostname: string) {
 }
 
 function imageType(bytes: Uint8Array, header: string) {
-  const type = header.split(";")[0].trim().toLowerCase();
+  const type = (header.split(";")[0] ?? "").trim().toLowerCase();
   if (type.startsWith("image/")) return type;
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
