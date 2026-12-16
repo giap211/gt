@@ -3,72 +3,92 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const WORKER_MEDIA_ENDPOINT =
-  "https://huangguo-parser.13681235735.workers.dev/media";
+const MEDIA_WORKER = "https://huangguo-parser.13681235735.workers.dev/media";
+const ALLOWED_HOSTS = [
+  "huangguoai.com",
+  "huangguoai.io",
+  "hfdqcn.cn",
+  "mydramawave.com",
+  "mydramawave.net",
+  "mydramawave.cn",
+];
 
-const allowedHost = (hostname: string) =>
-  hostname === "huangguoai.com" ||
-  hostname.endsWith(".huangguoai.com") ||
-  hostname === "huangguoai.io" ||
-  hostname.endsWith(".huangguoai.io") ||
-  hostname === "hfdqcn.cn" ||
-  hostname.endsWith(".hfdqcn.cn") ||
-  hostname === "mydramawave.com" ||
-  hostname.endsWith(".mydramawave.com");
+function isAllowedHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  return ALLOWED_HOSTS.some((domain) => host === domain || host.endsWith("." + domain));
+}
+
+function imageType(bytes: Uint8Array, header: string) {
+  const type = header.split(";")[0].trim().toLowerCase();
+  if (type.startsWith("image/")) return type;
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).startsWith("GIF8")) return "image/gif";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") return "image/avif";
+  return "";
+}
+
+async function fetchImage(url: URL, useWorker: boolean) {
+  const target = useWorker ? new URL(MEDIA_WORKER) : url;
+  if (useWorker) target.searchParams.set("url", url.toString());
+  return fetch(target, {
+    cache: "no-store",
+    headers: {
+      Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      Referer: "https://huangguoai.com/",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(18000),
+  });
+}
 
 export async function GET(request: NextRequest) {
-  const rawUrl = request.nextUrl.searchParams.get("url");
-  if (!rawUrl) {
-    return new NextResponse("Missing image URL", { status: 400 });
-  }
+  const raw = (request.nextUrl.searchParams.get("url") || "").trim();
+  if (!raw) return new NextResponse("Missing image URL", { status: 400 });
 
   let imageUrl: URL;
   try {
-    imageUrl = new URL(rawUrl);
+    imageUrl = new URL(raw.startsWith("//") ? "https:" + raw : raw);
   } catch {
     return new NextResponse("Invalid image URL", { status: 400 });
   }
 
   if (
-    imageUrl.protocol !== "https:" ||
+    !["https:", "http:"].includes(imageUrl.protocol) ||
     imageUrl.username ||
     imageUrl.password ||
-    !allowedHost(imageUrl.hostname)
+    !isAllowedHost(imageUrl.hostname)
   ) {
     return new NextResponse("Image host is not allowed", { status: 403 });
   }
+  imageUrl.protocol = "https:";
 
   try {
-    // Use the same media proxy as webxemphim. Huangguo's image hosts can
-    // reject direct server-side hotlink requests even when the URL is valid.
-    const workerUrl = new URL(WORKER_MEDIA_ENDPOINT);
-    workerUrl.searchParams.set("url", imageUrl.toString());
-
-    const upstream = await fetch(workerUrl, {
-      cache: "no-store",
-      headers: {
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!upstream.ok || !upstream.body) {
-      console.error("[HuangguoImage] media worker failed", upstream.status);
-      return new NextResponse("Image source unavailable", { status: 502 });
+    // Try the shared Huangguo media worker first, then the source CDN itself.
+    // Some Huangguo CDN nodes return a valid image with a generic MIME header,
+    // so validate the actual image signature as a fallback.
+    for (const useWorker of [true, false]) {
+      try {
+        const upstream = await fetchImage(imageUrl, useWorker);
+        if (!upstream.ok) continue;
+        const bytes = new Uint8Array(await upstream.arrayBuffer());
+        if (!bytes.length || bytes.length > 15 * 1024 * 1024) continue;
+        const type = imageType(bytes, upstream.headers.get("content-type") || "");
+        if (!type) continue;
+        return new NextResponse(bytes, {
+          headers: {
+            "Content-Type": type,
+            "Content-Length": String(bytes.byteLength),
+            "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      } catch (error) {
+        console.warn("[HuangguoImage] image source attempt failed", { useWorker, error });
+      }
     }
-
-    const contentType = upstream.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().startsWith("image/")) {
-      return new NextResponse("Invalid image response", { status: 502 });
-    }
-
-    return new NextResponse(upstream.body, {
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    return new NextResponse("Image source unavailable", { status: 502 });
   } catch (error) {
     console.error("[HuangguoImage] proxy request failed", error);
     return new NextResponse("Unable to load image", { status: 502 });
