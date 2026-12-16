@@ -8,6 +8,22 @@ const SESSION_DAYS = 30;
 const STORE_PATH = "private/member-data.json";
 const HISTORY_PATH = (userId: string) => `private/member-history/${userId}.json`;
 
+// The production database predates this optional feature. Apply its additive,
+// idempotent columns before Prisma selects User rows, so auth remains available
+// even when the migration history has not been baselined yet.
+let experimentalColumnsReady: Promise<void> | null = null;
+async function ensureExperimentalColumns() {
+  if (!experimentalColumnsReady) {
+    experimentalColumnsReady = prisma.$executeRawUnsafe(
+      'ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "experimentalHuangguoEnabled" BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN IF NOT EXISTS "experimentalHuangguoAdultConfirmed" BOOLEAN NOT NULL DEFAULT FALSE',
+    ).then(() => undefined).catch((error) => {
+      experimentalColumnsReady = null;
+      throw error;
+    });
+  }
+  await experimentalColumnsReady;
+}
+
 type LegacyUser = {
   id: string;
   username: string;
@@ -229,6 +245,7 @@ export function validUsername(username: string) {
 }
 
 export async function createMemberSession(userId: string): Promise<string> {
+  await ensureExperimentalColumns();
   const token = randomBytes(32).toString("base64url");
   await prisma.session.create({
     data: {
@@ -243,6 +260,7 @@ export async function createMemberSession(userId: string): Promise<string> {
 export async function getMemberFromRequest(request: NextRequest) {
   const token = request.cookies.get(MEMBER_SESSION_COOKIE)?.value;
   if (!token) return null;
+  await ensureExperimentalColumns();
   const tokenHash = hashSessionToken(token);
   const session = await prisma.session.findUnique({
     where: { tokenHash },
@@ -322,6 +340,7 @@ export async function registerMember(username: string, passwordHash: string) {
 }
 
 export async function findMember(username: string) {
+  await ensureExperimentalColumns();
   const existing = await prisma.user.findUnique({ where: { username } });
   if (existing) return ensureLegacyMigrationForUser(existing);
   const store = await readLegacyStore();
