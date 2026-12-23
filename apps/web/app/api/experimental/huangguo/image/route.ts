@@ -75,11 +75,33 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // Keep compatibility for old links that still contain the original CDN URL.
-    for (const useWorker of imageUrl.hostname === MEDIA_WORKER_HOST ? [false] : [true, false]) {
+    // Older API responses contain a worker URL wrapping the original CDN URL.
+    // Try the worker first, then retry the validated original URL directly.
+    const candidates: Array<{url: URL; useWorker: boolean}> = [];
+    if (imageUrl.hostname === MEDIA_WORKER_HOST) {
+      candidates.push({url: imageUrl, useWorker: false});
+      const inner = imageUrl.searchParams.get("url");
+      if (inner) {
+        try {
+          const original = new URL(inner.startsWith("//") ? "https:" + inner : inner);
+          if (["https:", "http:"].includes(original.protocol) &&
+              !original.username && !original.password &&
+              original.hostname !== MEDIA_WORKER_HOST && isAllowedHost(original.hostname)) {
+            original.protocol = "https:";
+            candidates.push({url: original, useWorker: false});
+          }
+        } catch { /* Invalid embedded URL: only try the worker. */ }
+      }
+    } else {
+      candidates.push({url: imageUrl, useWorker: true}, {url: imageUrl, useWorker: false});
+    }
+    for (const {url, useWorker} of candidates) {
       try {
-        const upstream = await fetchImage(imageUrl, useWorker);
-        if (!upstream.ok) continue;
+        const upstream = await fetchImage(url, useWorker);
+        if (!upstream.ok) {
+          console.warn("[HuangguoImage] upstream HTTP", upstream.status, url.hostname);
+          continue;
+        }
         const bytes = new Uint8Array(await upstream.arrayBuffer());
         if (!bytes.length || bytes.length > 15 * 1024 * 1024) continue;
         const type = imageType(bytes, upstream.headers.get("content-type") || "");
