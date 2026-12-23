@@ -25,7 +25,7 @@ function isAllowedHost(hostname: string) {
 
 function imageType(bytes: Uint8Array, header: string) {
   const type = (header.split(";")[0] ?? "").trim().toLowerCase();
-  if (type.startsWith("image/")) return type;
+  if (["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"].includes(type)) return type;
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).startsWith("GIF8")) return "image/gif";
@@ -70,28 +70,13 @@ export async function GET(request: NextRequest) {
   }
   imageUrl.protocol = "https:";
 
-  // The listing API now returns the same shared-worker URL used by
-  // webxemphim. Redirect existing local-proxy consumers straight to it,
-  // rather than proxying the worker through itself.
-  if (
-    imageUrl.hostname === MEDIA_WORKER_HOST &&
-    imageUrl.pathname === MEDIA_WORKER_PATH
-  ) {
-    return NextResponse.redirect(imageUrl, {
-      status: 307,
-      headers: {
-        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
-      },
-    });
-  }
-
-  if (imageUrl.hostname === MEDIA_WORKER_HOST) {
+  if (imageUrl.hostname === MEDIA_WORKER_HOST && imageUrl.pathname !== MEDIA_WORKER_PATH) {
     return new NextResponse("Invalid media worker URL", { status: 400 });
   }
 
   try {
     // Keep compatibility for old links that still contain the original CDN URL.
-    for (const useWorker of [true, false]) {
+    for (const useWorker of imageUrl.hostname === MEDIA_WORKER_HOST ? [false] : [true, false]) {
       try {
         const upstream = await fetchImage(imageUrl, useWorker);
         if (!upstream.ok) continue;
