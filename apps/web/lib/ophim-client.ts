@@ -298,7 +298,18 @@ async function fetchVsmov<T>(path: string): Promise<T | null> {
       const body = raw.data || raw;
       const movie = raw.movie || body.movie || (body.slug ? body : null);
       if (!movie?.name || !movie?.slug) return null;
-      return { ...raw, movie, episodes: raw.episodes || body.episodes || movie.episodes || [] } as T;
+      const groups = [raw.episodes, body.episodes, movie.episodes].find(Array.isArray) || [];
+      const episodes = groups.map((group: any) => ({
+        server_name: String(group.server_name || group.name || "Vietsub"),
+        server_data: (group.server_data || group.items || []).map((ep: any) => ({
+          name: String(ep.name || ep.slug || ""),
+          slug: String(ep.slug || ep.name || ""),
+          filename: String(ep.filename || ep.name || ""),
+          link_embed: String(ep.link_embed || ep.embed || ""),
+          link_m3u8: String(ep.link_m3u8 || ep.m3u8 || ""),
+        })).filter((ep: any) => ep.link_embed || ep.link_m3u8),
+      })).filter((group: any) => group.server_data.length > 0);
+      return { ...raw, movie, episodes } as T;
     }
     if (!Array.isArray(raw.items) && !Array.isArray(raw.data?.items)) return null;
     return raw as T;
@@ -999,7 +1010,7 @@ export const getMovieDetail = async (
     ]);
     // Chỉ bổ sung khi tên và năm không mâu thuẫn; không ghép phim khác.
     const titleKey = (s: string) => s.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const sameMovie = vsmovDetail?.movie?.slug === movie.slug &&
+    const sameMovie = Boolean(vsmovDetail?.movie) &&
       (!vsmovDetail.movie.year || !movie.year || Number(vsmovDetail.movie.year) === Number(movie.year)) &&
       [movie.name, movie.origin_name].some(a => a && [vsmovDetail.movie.name, vsmovDetail.movie.origin_name].some(b => b && titleKey(a) === titleKey(b)));
     const vsmovEpisodes = sameMovie && Array.isArray(vsmovDetail?.episodes) ? vsmovDetail.episodes : [];

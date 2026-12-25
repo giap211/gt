@@ -611,7 +611,7 @@ export default function MovieDetailPage({
               </div>
               <span className="max-w-[48%] truncate rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-semibold text-white/70">{episodes[selectedServer]?.server_name || "Bản chiếu"}</span>
             </div>
-            {episodes.length > 1 && (
+            {episodes.length > 0 && (
               <div className="mb-3">
                 <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.14em] text-white/35">Chọn server</p>
                 <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
