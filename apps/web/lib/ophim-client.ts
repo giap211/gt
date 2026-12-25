@@ -280,6 +280,36 @@ const cleanAndFilterMovies = (
   return cleanItems;
 };
 
+
+/** VSMOV chỉ là nguồn dự phòng; browser gọi proxy cùng origin. */
+async function fetchVsmov<T>(path: string): Promise<T | null> {
+  try {
+    const endpoint = "/api/vsmov?path=" + encodeURIComponent(path);
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return null;
+    const raw = await response.json();
+    if (!raw || raw.status === false || raw.status === "error") return null;
+    if (path.startsWith("/v1/api/")) {
+      const body = raw.data || raw;
+      if (!Array.isArray(body.items)) return null;
+      return { ...raw, data: body } as T;
+    }
+    if (path.startsWith("/phim/")) {
+      const body = raw.data || raw;
+      const movie = raw.movie || body.movie || (body.slug ? body : null);
+      if (!movie?.name || !movie?.slug) return null;
+      return { ...raw, movie, episodes: raw.episodes || body.episodes || movie.episodes || [] } as T;
+    }
+    if (!Array.isArray(raw.items) && !Array.isArray(raw.data?.items)) return null;
+    return raw as T;
+  } catch { return null; }
+}
+const validApiPayload = (value: unknown): boolean => {
+  const v = value as any;
+  return Boolean(v && v.status !== false && v.status !== "error" &&
+    (Array.isArray(v.items) || Array.isArray(v.data?.items) || (v.movie?.name && v.movie?.slug)));
+};
+
 async function fetchWithFallback<T>(path: string): Promise<T | null> {
   const urls = [`${PRIMARY_API_BASE}${path}`, `${BACKUP_API_BASE}${path}`];
 
@@ -294,14 +324,16 @@ async function fetchWithFallback<T>(path: string): Promise<T | null> {
       });
 
       if (res.ok) {
-        return (await res.json()) as T;
+        const payload = await res.json();
+        if (validApiPayload(payload)) return payload as T;
       }
     } catch {
       // try backup
     }
   }
 
-  return null;
+  const vsmovPath = path.replace(/^\/v1\/api\//, "/");
+  return fetchVsmov<T>(vsmovPath);
 }
 
 export const getLatestMovies = async (
@@ -960,10 +992,17 @@ export const getMovieDetail = async (
     movie.thumb_url = formatImageUrl(movie.thumb_url || movie.poster_url);
 
     const baseEpisodes = data.episodes || [];
-    const [narrationEpisodes, nguoncEpisodes] = await Promise.all([
+    const [narrationEpisodes, nguoncEpisodes, vsmovDetail] = await Promise.all([
       getOPhimNarrationEpisodes(slug),
       getNguonCEpisodes(movie, slug),
+      fetchVsmov<MovieDetailResponse>(`/phim/${encodeURIComponent(slug)}`),
     ]);
+    // Chỉ bổ sung khi tên và năm không mâu thuẫn; không ghép phim khác.
+    const titleKey = (s: string) => s.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const sameMovie = vsmovDetail?.movie?.slug === movie.slug &&
+      (!vsmovDetail.movie.year || !movie.year || Number(vsmovDetail.movie.year) === Number(movie.year)) &&
+      [movie.name, movie.origin_name].some(a => a && [vsmovDetail.movie.name, vsmovDetail.movie.origin_name].some(b => b && titleKey(a) === titleKey(b)));
+    const vsmovEpisodes = sameMovie && Array.isArray(vsmovDetail?.episodes) ? vsmovDetail.episodes : [];
     const existingEpisodeUrls = new Set(
       baseEpisodes.flatMap((server) =>
         (server.server_data || []).map((episode) => episode.link_m3u8 || episode.link_embed).filter(Boolean),
@@ -978,11 +1017,12 @@ export const getMovieDetail = async (
       }))
       .filter((server) => server.server_data.length > 0);
 
+    const uniqueVsmov = vsmovEpisodes.map(server => ({...server, server_name: 'VSMOV · ' + server.server_name, server_data: (server.server_data || []).filter(ep => (ep.link_m3u8 || ep.link_embed) && !existingEpisodeUrls.has(ep.link_m3u8 || ep.link_embed))})).filter(server => server.server_data.length);
     return {
       status: true,
       msg: data.msg || data.message || "done",
       movie,
-      episodes: [...baseEpisodes, ...uniqueNarrationEpisodes, ...nguoncEpisodes],
+      episodes: [...baseEpisodes, ...uniqueNarrationEpisodes, ...nguoncEpisodes, ...uniqueVsmov],
     };
   } catch (error) {
     console.error(`Error fetching movie detail [${slug}]:`, error);
