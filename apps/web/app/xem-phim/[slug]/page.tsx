@@ -131,14 +131,13 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
           const merged = (movieRes.episodes || [])
             .map((server, i) => ({
               ...server,
-              server_data: (server.server_data || []).filter((episode) => Boolean(episode.link_m3u8)),
-              server_name: /thuyết minh|thuyet minh|lồng tiếng|long tieng|dự phòng/i.test(server.server_name)
+              server_data: (server.server_data || []).filter((episode) => Boolean(episode.link_m3u8 || episode.link_embed)),
+              server_name: /thuyết minh|thuyet minh|lồng tiếng|long tieng|dự phòng|VSMOV/i.test(server.server_name)
                 ? server.server_name
                 : `SV ${i + 1}`,
             }))
             .filter((server) =>
-              server.server_data.length > 0 &&
-              !/dự phòng|backup|iframe|embed/i.test(server.server_name),
+              server.server_data.length > 0,
             );
           setEpisodes(merged);
 
@@ -204,7 +203,7 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
                 setCurrentEpisode({
                   name: ep.name,
                   slug: ep.slug,
-                  url: ep.link_m3u8 || "",
+                  url: ep.link_m3u8 || ep.link_embed || "",
                 });
               }
             }
@@ -469,7 +468,7 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
     setCurrentEpisode({
       name: matched.name,
       slug: matched.slug,
-      url: matched.link_m3u8 || "",
+      url: matched.link_m3u8 || matched.link_embed || "",
     });
   };
 
@@ -617,7 +616,9 @@ function WatchPageContent({ params }: { params: Promise<{ slug: string }> }) {
       <div
         className="watch-player-shell"
       >
-        {currentEpisode?.url && (
+        {currentEpisode?.url && !episodes[currentServer]?.server_data?.find(ep => ep.slug === currentEpisode.slug)?.link_m3u8 && /^https?:\/\//i.test(currentEpisode.url) ? (
+          <iframe key={currentEpisode.url} src={currentEpisode.url} title="Trình phát máy chủ phụ" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" className="w-full aspect-video" />
+        ) : currentEpisode?.url && (
           <VideoPlayer
             url={currentEpisode.url}
             poster={movie.thumb_url ? (slug.startsWith("hg-") ? movie.thumb_url : `/api/refraction-image?url=${encodeURIComponent(movie.thumb_url)}`) : undefined}
